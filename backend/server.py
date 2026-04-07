@@ -28,12 +28,7 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 # Socket.IO
-sio = socketio.AsyncServer(
-    async_mode='asgi',
-    cors_allowed_origins='*',
-    logger=False,
-    engineio_logger=False
-)
+sio = socketio.AsyncServer(async_mode='asgi', cors_allowed_origins='*', logger=False, engineio_logger=False)
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
@@ -44,7 +39,12 @@ AGORA_APP_ID = os.environ.get('AGORA_APP_ID', 'demo_app_id')
 AGORA_APP_CERTIFICATE = os.environ.get('AGORA_APP_CERTIFICATE', '')
 
 # Global settings
-GLOBAL_SETTINGS = {"max_users_per_room": 15}
+GLOBAL_SETTINGS = {
+    "max_users_per_room": 15,
+    "referral_reward": 100,
+    "weekly_rewards": [400, 300, 200],
+    "monthly_rewards": [4000, 3000, 2000]
+}
 
 # In-memory state
 room_participants: Dict[str, Dict] = {}
@@ -82,6 +82,17 @@ async def get_current_user(request: Request) -> dict:
     except:
         raise HTTPException(status_code=401, detail="Invalid token")
 
+# Helper to track coin activity
+async def add_coin_activity(user_id: str, amount: int, activity_type: str, description: str):
+    activity_doc = {
+        "user_id": user_id,
+        "amount": amount,
+        "activity_type": activity_type,
+        "description": description,
+        "timestamp": datetime.now(timezone.utc)
+    }
+    await db.coin_activities.insert_one(activity_doc)
+
 # Pydantic Models
 class LoginRequest(BaseModel):
     email: EmailStr
@@ -91,6 +102,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
     name: str
+    referral_code: Optional[str] = None
 
 class RoomCreateRequest(BaseModel):
     name: str
@@ -120,9 +132,10 @@ async def register(data: RegisterRequest, response: Response):
     
     user_count = await db.users.count_documents({})
     user_id_num = user_count + 1
+    referral_code = f"USER{user_id_num:05d}"
     
     user_doc = {
-        "user_id": f"USER{user_id_num:05d}",
+        "user_id": referral_code,
         "email": email,
         "password_hash": hash_password(data.password),
         "name": data.name,
@@ -133,12 +146,37 @@ async def register(data: RegisterRequest, response: Response):
         "can_create_rooms": False,
         "is_blocked": False,
         "is_online": False,
+        "referral_code": referral_code,
+        "referred_by": None,
+        "total_referrals": 0,
         "last_seen": datetime.now(timezone.utc),
         "created_at": datetime.now(timezone.utc)
     }
-    result = await db.users.insert_one(user_doc)
     
+    # Process referral code if provided
+    if data.referral_code:
+        referrer = await db.users.find_one({"referral_code": data.referral_code.upper()})
+        if referrer and str(referrer["_id"]) != email:
+            user_doc["referred_by"] = str(referrer["_id"])
+            # Give reward to referrer
+            reward_amount = GLOBAL_SETTINGS["referral_reward"]
+            await db.users.update_one(
+                {"_id": referrer["_id"]},
+                {"$inc": {"coins": reward_amount, "total_referrals": 1}}
+            )
+            await add_coin_activity(
+                str(referrer["_id"]),
+                reward_amount,
+                "referral",
+                f"Referral bonus from {data.name}"
+            )
+    
+    result = await db.users.insert_one(user_doc)
     user_id = str(result.inserted_id)
+    
+    # Track initial coins
+    await add_coin_activity(user_id, 100, "signup", "Welcome bonus")
+    
     token = create_access_token(user_id, email, "user")
     response.set_cookie("access_token", token, httponly=True, samesite="lax", max_age=86400, path="/")
     
@@ -149,7 +187,8 @@ async def register(data: RegisterRequest, response: Response):
         "name": data.name,
         "role": "user",
         "coins": 100,
-        "can_create_rooms": False
+        "can_create_rooms": False,
+        "referral_code": referral_code
     }
 
 @api_router.post("/auth/login")
@@ -175,7 +214,9 @@ async def login(data: LoginRequest, response: Response):
         "bio": user.get("bio", ""),
         "profile_picture": user.get("profile_picture"),
         "coins": user.get("coins", 0),
-        "can_create_rooms": user.get("can_create_rooms", False)
+        "can_create_rooms": user.get("can_create_rooms", False),
+        "referral_code": user.get("referral_code", ""),
+        "total_referrals": user.get("total_referrals", 0)
     }
 
 @api_router.post("/auth/logout")
@@ -212,9 +253,50 @@ async def get_users(current_user: dict = Depends(get_current_user)):
                 "can_create_rooms": u.get("can_create_rooms", False),
                 "is_blocked": u.get("is_blocked", False),
                 "is_online": u.get("is_online", False),
+                "total_referrals": u.get("total_referrals", 0),
                 "created_at": u["created_at"].isoformat()
             })
     return result
+
+@api_router.get("/users/{user_id}/profile")
+async def get_user_profile(user_id: str, current_user: dict = Depends(get_current_user)):
+    # Super admin can view any profile
+    if current_user["role"] != "super_admin" and user_id != current_user["id"]:
+        raise HTTPException(403, "Cannot view other profiles")
+    
+    user = await db.users.find_one({"_id": ObjectId(user_id)}, {"password_hash": 0})
+    if not user:
+        raise HTTPException(404, "User not found")
+    
+    return {
+        "id": str(user["_id"]),
+        "user_id": user.get("user_id", ""),
+        "name": user["name"],
+        "email": user["email"],
+        "bio": user.get("bio", ""),
+        "profile_picture": user.get("profile_picture"),
+        "coins": user.get("coins", 0),
+        "role": user.get("role", "user"),
+        "total_referrals": user.get("total_referrals", 0),
+        "referral_code": user.get("referral_code", ""),
+        "can_create_rooms": user.get("can_create_rooms", False)
+    }
+
+@api_router.put("/users/{user_id}/profile")
+async def update_user_profile(user_id: str, data: UpdateProfileRequest, current_user: dict = Depends(get_current_user)):
+    # Super admin can edit any profile
+    if current_user["role"] != "super_admin" and user_id != current_user["id"]:
+        raise HTTPException(403, "Cannot edit other profiles")
+    
+    update_data = {}
+    if data.name:
+        update_data["name"] = data.name
+    if data.bio is not None:
+        update_data["bio"] = data.bio
+    
+    if update_data:
+        await db.users.update_one({"_id": ObjectId(user_id)}, {"$set": update_data})
+    return {"message": "Profile updated"}
 
 @api_router.put("/users/{user_id}/block")
 async def block_user(user_id: str, current_user: dict = Depends(get_current_user)):
@@ -234,7 +316,21 @@ async def unblock_user(user_id: str, current_user: dict = Depends(get_current_us
 async def update_coins(user_id: str, coins: int, current_user: dict = Depends(get_current_user)):
     if current_user["role"] != "super_admin":
         raise HTTPException(403, "Only super admin can modify coins")
+    
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    old_coins = user.get("coins", 0)
+    diff = coins - old_coins
+    
     await db.users.update_one({"_id": ObjectId(user_id)}, {"$set": {"coins": coins}})
+    
+    if diff != 0:
+        await add_coin_activity(
+            user_id,
+            diff,
+            "admin_adjustment",
+            f"Coins adjusted by admin: {diff:+d}"
+        )
+    
     return {"message": "Coins updated"}
 
 @api_router.put("/users/{user_id}/room-permission")
@@ -243,6 +339,18 @@ async def update_room_permission(user_id: str, can_create: bool, current_user: d
         raise HTTPException(403, "Only super admin can modify room permissions")
     await db.users.update_one({"_id": ObjectId(user_id)}, {"$set": {"can_create_rooms": can_create}})
     return {"message": "Room permission updated"}
+
+@api_router.delete("/users/{user_id}")
+async def delete_user(user_id: str, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] != "super_admin":
+        raise HTTPException(403, "Only super admin can delete users")
+    
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if user and user.get("role") == "super_admin":
+        raise HTTPException(403, "Cannot delete super admin")
+    
+    await db.users.delete_one({"_id": ObjectId(user_id)})
+    return {"message": "User deleted"}
 
 # ==================== SUB-ADMIN MANAGEMENT ====================
 
@@ -260,9 +368,13 @@ async def create_sub_admin(data: SubAdminCreateRequest, current_user: dict = Dep
         "password_hash": hash_password(data.password),
         "name": data.name,
         "role": "sub_admin",
+        "bio": "",
+        "profile_picture": None,
         "coins": 0,
         "can_create_rooms": False,
         "is_blocked": False,
+        "referral_code": f"ADMIN{uuid.uuid4().hex[:6].upper()}",
+        "total_referrals": 0,
         "created_at": datetime.now(timezone.utc)
     }
     result = await db.users.insert_one(user_doc)
@@ -288,16 +400,16 @@ async def delete_sub_admin(admin_id: str, current_user: dict = Depends(get_curre
 async def get_settings(current_user: dict = Depends(get_current_user)):
     return GLOBAL_SETTINGS
 
-@api_router.put("/settings/max-users")
-async def update_max_users(max_users: int, current_user: dict = Depends(get_current_user)):
+@api_router.put("/settings")
+async def update_settings(settings: dict, current_user: dict = Depends(get_current_user)):
     if current_user["role"] != "super_admin":
         raise HTTPException(403, "Only super admin can update settings")
-    GLOBAL_SETTINGS["max_users_per_room"] = max_users
-    return {"message": "Settings updated", "max_users_per_room": max_users}
+    GLOBAL_SETTINGS.update(settings)
+    return {"message": "Settings updated", "settings": GLOBAL_SETTINGS}
 
 @api_router.post("/rooms")
 async def create_room(data: RoomCreateRequest, current_user: dict = Depends(get_current_user)):
-    # Permission check
+    # CRITICAL FIX: Super admin can ALWAYS create rooms
     if current_user["role"] != "super_admin" and not current_user.get("can_create_rooms"):
         raise HTTPException(403, "You don't have permission to create rooms")
     
@@ -356,7 +468,7 @@ async def delete_room(room_id: str, current_user: dict = Depends(get_current_use
     if not room:
         raise HTTPException(404, "Room not found")
     
-    # Only host or super admin can delete
+    # Super admin can ALWAYS delete any room
     if current_user["role"] != "super_admin" and room["host_id"] != current_user["id"]:
         raise HTTPException(403, "Only host or super admin can delete room")
     
@@ -371,8 +483,10 @@ async def delete_room(room_id: str, current_user: dict = Depends(get_current_use
 @api_router.put("/rooms/{room_id}/assign-cohost")
 async def assign_cohost(room_id: str, target_user_id: str, current_user: dict = Depends(get_current_user)):
     room = await db.rooms.find_one({"_id": ObjectId(room_id)})
-    if not room or room["host_id"] != current_user["id"]:
-        raise HTTPException(403, "Only host can assign co-host")
+    
+    # Super admin can assign co-host to any room
+    if current_user["role"] != "super_admin" and room["host_id"] != current_user["id"]:
+        raise HTTPException(403, "Only host or super admin can assign co-host")
     
     target = await db.users.find_one({"_id": ObjectId(target_user_id)})
     if not target:
@@ -395,6 +509,135 @@ async def get_room_messages(room_id: str, limit: int = 50):
         "message": m["message"],
         "timestamp": m["timestamp"].isoformat()
     } for m in reversed(messages)]
+
+# ==================== REFERRAL SYSTEM ====================
+
+@api_router.get("/referrals/my-stats")
+async def get_my_referral_stats(current_user: dict = Depends(get_current_user)):
+    total_referrals = current_user.get("total_referrals", 0)
+    
+    # Get referred users list
+    referred_users = await db.users.find(
+        {"referred_by": current_user["id"]},
+        {"name": 1, "created_at": 1}
+    ).to_list(100)
+    
+    referrals_list = [{
+        "name": u["name"],
+        "joined_at": u["created_at"].isoformat()
+    } for u in referred_users]
+    
+    return {
+        "referral_code": current_user.get("referral_code", ""),
+        "total_referrals": total_referrals,
+        "referrals": referrals_list,
+        "reward_per_referral": GLOBAL_SETTINGS["referral_reward"]
+    }
+
+# ==================== LEADERBOARD SYSTEM ====================
+
+@api_router.get("/leaderboard/weekly")
+async def get_weekly_leaderboard():
+    # Get coin activities from last 7 days
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    
+    pipeline = [
+        {"$match": {"timestamp": {"$gte": week_ago}}},
+        {"$group": {
+            "_id": "$user_id",
+            "total_coins": {"$sum": "$amount"}
+        }},
+        {"$sort": {"total_coins": -1}},
+        {"$limit": 10}
+    ]
+    
+    results = await db.coin_activities.aggregate(pipeline).to_list(10)
+    
+    leaderboard = []
+    for idx, result in enumerate(results, 1):
+        user = await db.users.find_one({"_id": ObjectId(result["_id"])}, {"name": 1, "profile_picture": 1})
+        if user:
+            reward = 0
+            if idx <= len(GLOBAL_SETTINGS["weekly_rewards"]):
+                reward = GLOBAL_SETTINGS["weekly_rewards"][idx - 1]
+            
+            leaderboard.append({
+                "rank": idx,
+                "user_id": result["_id"],
+                "name": user["name"],
+                "profile_picture": user.get("profile_picture"),
+                "coins_earned": result["total_coins"],
+                "reward": reward
+            })
+    
+    return {"leaderboard": leaderboard, "period": "weekly"}
+
+@api_router.get("/leaderboard/monthly")
+async def get_monthly_leaderboard():
+    # Get coin activities from last 30 days
+    month_ago = datetime.now(timezone.utc) - timedelta(days=30)
+    
+    pipeline = [
+        {"$match": {"timestamp": {"$gte": month_ago}}},
+        {"$group": {
+            "_id": "$user_id",
+            "total_coins": {"$sum": "$amount"}
+        }},
+        {"$sort": {"total_coins": -1}},
+        {"$limit": 10}
+    ]
+    
+    results = await db.coin_activities.aggregate(pipeline).to_list(10)
+    
+    leaderboard = []
+    for idx, result in enumerate(results, 1):
+        user = await db.users.find_one({"_id": ObjectId(result["_id"])}, {"name": 1, "profile_picture": 1})
+        if user:
+            reward = 0
+            if idx <= len(GLOBAL_SETTINGS["monthly_rewards"]):
+                reward = GLOBAL_SETTINGS["monthly_rewards"][idx - 1]
+            
+            leaderboard.append({
+                "rank": idx,
+                "user_id": result["_id"],
+                "name": user["name"],
+                "profile_picture": user.get("profile_picture"),
+                "coins_earned": result["total_coins"],
+                "reward": reward
+            })
+    
+    return {"leaderboard": leaderboard, "period": "monthly"}
+
+@api_router.post("/leaderboard/distribute-rewards")
+async def distribute_leaderboard_rewards(period: str, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] != "super_admin":
+        raise HTTPException(403, "Only super admin can distribute rewards")
+    
+    if period == "weekly":
+        leaderboard_data = await get_weekly_leaderboard()
+        rewards = GLOBAL_SETTINGS["weekly_rewards"]
+    elif period == "monthly":
+        leaderboard_data = await get_monthly_leaderboard()
+        rewards = GLOBAL_SETTINGS["monthly_rewards"]
+    else:
+        raise HTTPException(400, "Invalid period")
+    
+    distributed = 0
+    for entry in leaderboard_data["leaderboard"]:
+        if entry["reward"] > 0:
+            await db.users.update_one(
+                {"_id": ObjectId(entry["user_id"])},
+                {"$inc": {"coins": entry["reward"]}}
+            )
+            await add_coin_activity(
+                entry["user_id"],
+                entry["reward"],
+                "leaderboard",
+                f"{period.capitalize()} leaderboard rank {entry['rank']} reward"
+            )
+            distributed += 1
+    
+    return {"message": f"Rewards distributed to {distributed} users", "period": period}
 
 # ==================== AGORA TOKEN ====================
 
@@ -543,7 +786,6 @@ async def connect(sid, environ):
 
 @sio.event
 async def disconnect(sid):
-    # Remove from online users
     for uid, socket_id in list(online_users.items()):
         if socket_id == sid:
             del online_users[uid]
@@ -551,7 +793,6 @@ async def disconnect(sid):
             await sio.emit('user_offline', {'user_id': uid}, broadcast=True)
             break
     
-    # Remove from rooms
     for room_id, participants in list(room_participants.items()):
         for user_id, data in list(participants.items()):
             if data.get('socket_id') == sid:
@@ -684,7 +925,9 @@ logging.basicConfig(level=logging.INFO)
 @app.on_event("startup")
 async def startup():
     await db.users.create_index("email", unique=True)
+    await db.users.create_index("referral_code", unique=True)
     await db.rooms.create_index("channel_name")
+    await db.coin_activities.create_index([("user_id", 1), ("timestamp", -1)])
     
     admin_email = "admin@gaming.com"
     admin_password = "admin123"
@@ -702,6 +945,8 @@ async def startup():
             "can_create_rooms": True,
             "is_blocked": False,
             "is_online": False,
+            "referral_code": "SUPERADMIN",
+            "total_referrals": 0,
             "created_at": datetime.now(timezone.utc)
         })
         logging.info("Super admin created")
@@ -713,17 +958,20 @@ async def startup():
     
     for idx, tu in enumerate(test_users):
         if not await db.users.find_one({"email": tu["email"]}):
+            user_id_str = f"USER{idx+1:05d}"
             await db.users.insert_one({
-                "user_id": f"USER{idx+1:05d}",
+                "user_id": user_id_str,
                 "email": tu["email"],
                 "password_hash": hash_password(tu["password"]),
                 "name": tu["name"],
                 "role": tu["role"],
                 "bio": "",
                 "profile_picture": None,
-                "coins": 100,
+                "coins": 500,
                 "can_create_rooms": tu["can_create"],
                 "is_blocked": False,
                 "is_online": False,
+                "referral_code": user_id_str,
+                "total_referrals": 0,
                 "created_at": datetime.now(timezone.utc)
             })
