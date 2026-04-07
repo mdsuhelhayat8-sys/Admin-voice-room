@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import AgoraRTC from 'agora-rtc-sdk-ng';
+import { io } from 'socket.io-client';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
@@ -10,11 +11,11 @@ import { toast } from 'sonner';
 import { Microphone, MicrophoneSlash, SignOut, UserMinus, Crown, ShieldStar, SpeakerHigh, SpeakerSlash, Phone, PhoneDisconnect } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
-const AGORA_APP_ID = process.env.REACT_APP_AGORA_APP_ID || 'demo_app_id';
+const SOCKET_URL = API_URL;
 
 const getAvatarColor = (name) => {
   const colors = ['#007AFF', '#32D74B', '#FFD60A', '#FF3B30', '#AF52DE', '#FF9500'];
-  const index = name.charCodeAt(0) % colors.length;
+  const index = name ? name.charCodeAt(0) % colors.length : 0;
   return colors[index];
 };
 
@@ -23,24 +24,21 @@ export const VoiceRoom = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [room, setRoom] = useState(null);
-  const [participants, setParticipants] = useState([]);
+  const [participants, setParticipants] = useState({});
   const [isMuted, setIsMuted] = useState(false);
   const [isJoined, setIsJoined] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [speakingUsers, setSpeakingUsers] = useState(new Set());
+  
   const agoraClientRef = useRef(null);
   const localAudioTrackRef = useRef(null);
+  const socketRef = useRef(null);
+  const volumeIntervalRef = useRef(null);
 
-  useEffect(() => {
-    fetchRoomDetails();
-    const interval = setInterval(fetchRoomDetails, 10000);
-    return () => {
-      clearInterval(interval);
-      leaveRoom();
-    };
-  }, [roomId]);
+  const currentUserId = user ? user.id : null;
 
-  const fetchRoomDetails = async () => {
+  // Fetch room details
+  const fetchRoomDetails = useCallback(async () => {
     try {
       const response = await axios.get(`${API_URL}/api/rooms`, { withCredentials: true });
       const currentRoom = response.data.find((r) => r.id === roomId);
@@ -53,100 +51,230 @@ export const VoiceRoom = () => {
     } catch (error) {
       console.error('Failed to fetch room details:', error);
     }
-  };
+  }, [roomId, navigate]);
+
+  // Initialize Socket.IO
+  useEffect(() => {
+    const socket = io(SOCKET_URL, {
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionDelay: 1000,
+      reconnectionAttempts: 5
+    });
+
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      console.log('Socket.IO connected:', socket.id);
+    });
+
+    socket.on('connected', (data) => {
+      console.log('Server confirmed connection:', data);
+    });
+
+    socket.on('user_joined', (data) => {
+      console.log('User joined:', data);
+      if (data.participants) {
+        setParticipants(data.participants);
+      }
+      if (data.user_id !== currentUserId) {
+        toast.success(`${data.user_name} joined the room`);
+      }
+    });
+
+    socket.on('user_left', (data) => {
+      console.log('User left:', data);
+      if (data.participants) {
+        setParticipants(data.participants);
+      }
+      toast.info(`User left the room`);
+    });
+
+    socket.on('user_mute_toggled', (data) => {
+      console.log('User mute toggled:', data);
+      setParticipants(prev => ({
+        ...prev,
+        [data.user_id]: {
+          ...prev[data.user_id],
+          is_muted: data.is_muted
+        }
+      }));
+    });
+
+    socket.on('user_speaking_changed', (data) => {
+      setSpeakingUsers(prev => {
+        const newSet = new Set(prev);
+        if (data.is_speaking) {
+          newSet.add(data.user_id);
+        } else {
+          newSet.delete(data.user_id);
+        }
+        return newSet;
+      });
+    });
+
+    socket.on('force_mute', (data) => {
+      if (data.user_id === currentUserId) {
+        toast.warning('You have been muted by an admin');
+        if (localAudioTrackRef.current) {
+          localAudioTrackRef.current.setEnabled(false);
+          setIsMuted(true);
+        }
+      }
+    });
+
+    socket.on('force_kick', (data) => {
+      if (data.user_id === currentUserId) {
+        toast.error('You have been kicked from the room');
+        leaveRoom();
+        navigate('/');
+      }
+    });
+
+    socket.on('user_kicked', (data) => {
+      if (data.participants) {
+        setParticipants(data.participants);
+      }
+    });
+
+    socket.on('room_closed', (data) => {
+      toast.error('Room has been closed by the host');
+      leaveRoom();
+      navigate('/');
+    });
+
+    socket.on('cohost_assigned', (data) => {
+      toast.success(`${data.user_name} is now a co-host`);
+      fetchRoomDetails();
+    });
+
+    socket.on('disconnect', () => {
+      console.log('Socket.IO disconnected');
+    });
+
+    return () => {
+      if (socket.connected) {
+        socket.disconnect();
+      }
+    };
+  }, [currentUserId, navigate, fetchRoomDetails]);
+
+  // Fetch room on mount
+  useEffect(() => {
+    fetchRoomDetails();
+    const interval = setInterval(fetchRoomDetails, 30000);
+    return () => clearInterval(interval);
+  }, [fetchRoomDetails]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      leaveRoom();
+    };
+  }, []);
 
   const joinVoiceChannel = async () => {
-    if (isConnecting) return;
+    if (isConnecting || !room) return;
     setIsConnecting(true);
     
     try {
-      await axios.post(`${API_URL}/api/rooms/${roomId}/join`, {}, { withCredentials: true });
+      const numericUserId = parseInt(currentUserId.substring(Math.max(0, currentUserId.length - 8)), 16) % 1000000;
       
-      const userId = parseInt(user.id.substring(Math.max(0, user.id.length - 8)), 16) % 1000000;
-      
-      let token = null;
+      // Get Agora token
+      let tokenData;
       try {
         const tokenResponse = await axios.post(
           `${API_URL}/api/agora/token`,
           {
             channel_name: room.channel_name,
-            user_id: userId,
+            user_id: numericUserId,
             role: 1,
           },
           { withCredentials: true }
         );
-        token = tokenResponse.data.token;
+        tokenData = tokenResponse.data;
       } catch (tokenError) {
-        console.warn('Agora token generation failed, using demo mode:', tokenError);
-        token = null;
+        console.warn('Agora token generation failed:', tokenError);
+        toast.error('Voice service not configured properly');
+        setIsConnecting(false);
+        return;
       }
 
+      // Create Agora client
       const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
       agoraClientRef.current = client;
 
+      // Set up Agora event handlers
       client.on('user-published', async (remoteUser, mediaType) => {
         try {
           await client.subscribe(remoteUser, mediaType);
           if (mediaType === 'audio') {
             remoteUser.audioTrack?.play();
-            setParticipants((prev) => {
-              const exists = prev.find((p) => p.uid === remoteUser.uid);
-              if (!exists) {
-                return [...prev, { uid: remoteUser.uid, name: `User ${remoteUser.uid}`, speaking: false }];
-              }
-              return prev;
-            });
           }
         } catch (error) {
           console.error('Failed to subscribe to user:', error);
         }
       });
 
-      client.on('user-unpublished', (remoteUser) => {
-        setParticipants((prev) => prev.filter((p) => p.uid !== remoteUser.uid));
+      client.on('user-unpublished', (remoteUser, mediaType) => {
+        console.log('User unpublished:', remoteUser.uid, mediaType);
       });
 
       client.on('user-left', (remoteUser) => {
-        setParticipants((prev) => prev.filter((p) => p.uid !== remoteUser.uid));
+        console.log('User left Agora:', remoteUser.uid);
       });
 
       client.on('volume-indicator', (volumes) => {
-        const speaking = new Set();
         volumes.forEach((volume) => {
-          if (volume.level > 10) {
-            speaking.add(volume.uid);
+          const isSpeaking = volume.level > 5;
+          if (socketRef.current) {
+            socketRef.current.emit('user_speaking', {
+              room_id: roomId,
+              user_id: currentUserId,
+              is_speaking: isSpeaking
+            });
           }
         });
-        setSpeakingUsers(speaking);
       });
 
-      try {
-        await client.join(AGORA_APP_ID, room.channel_name, token, userId);
-      } catch (joinError) {
-        console.error('Agora join failed:', joinError);
-        toast.error('Voice service not configured. Demo mode active.');
-        setIsJoined(true);
-        setParticipants([{ uid: userId, name: user.name, speaking: false }]);
-        setIsConnecting(false);
-        return;
-      }
+      // Join Agora channel
+      await client.join(tokenData.app_id, room.channel_name, tokenData.token, numericUserId);
 
+      // Create and publish local audio track
       try {
-        const audioTrack = await AgoraRTC.createMicrophoneAudioTrack();
+        const audioTrack = await AgoraRTC.createMicrophoneAudioTrack({
+          encoderConfig: 'speech_standard',
+        });
         localAudioTrackRef.current = audioTrack;
         await client.publish([audioTrack]);
+        
+        // Enable volume indicator
         client.enableAudioVolumeIndicator();
       } catch (audioError) {
         console.error('Microphone access failed:', audioError);
         toast.warning('Microphone access denied. You can listen but not speak.');
       }
 
+      // Join Socket.IO room
+      if (socketRef.current) {
+        const result = await new Promise((resolve) => {
+          socketRef.current.emit('join_room', {
+            room_id: roomId,
+            user_id: currentUserId,
+            user_name: user.name
+          }, resolve);
+        });
+        
+        if (result.success && result.participants) {
+          setParticipants(result.participants);
+        }
+      }
+
       setIsJoined(true);
-      setParticipants((prev) => [...prev, { uid: userId, name: user.name, speaking: false }]);
-      toast.success('Joined voice channel');
+      toast.success('🎤 Joined voice channel');
     } catch (error) {
       console.error('Failed to join voice channel:', error);
-      toast.error(error.response?.data?.detail || 'Failed to join voice channel');
+      toast.error(error.message || 'Failed to join voice channel');
     } finally {
       setIsConnecting(false);
     }
@@ -162,8 +290,11 @@ export const VoiceRoom = () => {
         await agoraClientRef.current.leave();
         agoraClientRef.current = null;
       }
-      if (roomId) {
-        await axios.post(`${API_URL}/api/rooms/${roomId}/leave`, {}, { withCredentials: true });
+      if (socketRef.current) {
+        socketRef.current.emit('leave_room', {
+          room_id: roomId,
+          user_id: currentUserId
+        });
       }
     } catch (error) {
       console.error('Error leaving room:', error);
@@ -172,9 +303,19 @@ export const VoiceRoom = () => {
 
   const toggleMute = async () => {
     if (localAudioTrackRef.current) {
-      await localAudioTrackRef.current.setEnabled(isMuted);
-      setIsMuted(!isMuted);
-      toast.info(isMuted ? '🎤 Microphone unmuted' : '🔇 Microphone muted');
+      const newMutedState = !isMuted;
+      await localAudioTrackRef.current.setEnabled(!newMutedState);
+      setIsMuted(newMutedState);
+      
+      if (socketRef.current) {
+        socketRef.current.emit('toggle_mute', {
+          room_id: roomId,
+          user_id: currentUserId,
+          is_muted: newMutedState
+        });
+      }
+      
+      toast.info(newMutedState ? '🔇 Microphone muted' : '🎤 Microphone unmuted');
     } else {
       toast.error('Microphone not available');
     }
@@ -182,28 +323,31 @@ export const VoiceRoom = () => {
 
   const handleMuteUser = async (targetUserId) => {
     try {
-      await axios.put(
-        `${API_URL}/api/rooms/${roomId}/mute-user?target_user_id=${targetUserId}&mute=true`,
-        {},
-        { withCredentials: true }
-      );
+      if (socketRef.current) {
+        socketRef.current.emit('admin_mute_user', {
+          room_id: roomId,
+          target_user_id: targetUserId,
+          admin_user_id: currentUserId
+        });
+      }
       toast.success('User muted');
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to mute user');
+      toast.error('Failed to mute user');
     }
   };
 
   const handleKickUser = async (targetUserId) => {
     try {
-      await axios.put(
-        `${API_URL}/api/rooms/${roomId}/kick-user?target_user_id=${targetUserId}`,
-        {},
-        { withCredentials: true }
-      );
+      if (socketRef.current) {
+        socketRef.current.emit('admin_kick_user', {
+          room_id: roomId,
+          target_user_id: targetUserId,
+          admin_user_id: currentUserId
+        });
+      }
       toast.success('User kicked from room');
-      fetchRoomDetails();
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to kick user');
+      toast.error('Failed to kick user');
     }
   };
 
@@ -215,7 +359,6 @@ export const VoiceRoom = () => {
         { withCredentials: true }
       );
       toast.success('Co-host assigned successfully');
-      fetchRoomDetails();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to assign co-host');
     }
@@ -236,15 +379,14 @@ export const VoiceRoom = () => {
     }
   };
 
-  const isHost = room?.host_id === user?.id;
-  const isCoHost = room?.co_host_id === user?.id;
+  const isHost = room?.host_id === currentUserId;
+  const isCoHost = room?.co_host_id === currentUserId;
   const canControl = isHost || isCoHost;
-  const currentUserId = user ? parseInt(user.id.substring(Math.max(0, user.id.length - 8)), 16) % 1000000 : 0;
 
   if (!room) {
     return (
       <div className="min-h-screen bg-[#0A0A0A] flex items-center justify-center">
-        <div className="text-white text-xl neon-text">Loading...</div>
+        <div className="text-white text-xl neon-text">Loading room...</div>
       </div>
     );
   }
@@ -345,24 +487,24 @@ export const VoiceRoom = () => {
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight uppercase text-white">Participants</h2>
             <Badge className="bg-[#007AFF]/20 text-[#007AFF] text-lg px-4 py-2 border border-[#007AFF]/30" style={{ boxShadow: '0 0 10px rgba(0, 122, 255, 0.3)' }}>
-              {participants.length}
+              {Object.keys(participants).length}
             </Badge>
           </div>
           
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {participants.map((participant) => {
-              const isSpeaking = speakingUsers.has(participant.uid);
-              const isCurrentUser = participant.uid === currentUserId;
+            {Object.entries(participants).map(([uid, participant]) => {
+              const isSpeaking = speakingUsers.has(uid);
+              const isCurrentUser = uid === currentUserId;
               const avatarColor = getAvatarColor(participant.name);
               
               return (
                 <div
-                  key={participant.uid}
+                  key={uid}
                   className={`bg-[#141414] border-2 ${
                     isSpeaking ? 'border-[#32D74B] speaking-indicator' : 'border-[#2A2A2A]'
                   } p-4 hover:border-[#007AFF] transition-all duration-200`}
                   style={isSpeaking ? { boxShadow: '0 0 20px rgba(50, 215, 75, 0.4)' } : {}}
-                  data-testid={`participant-${participant.uid}`}
+                  data-testid={`participant-${uid}`}
                 >
                   <div className="flex items-start gap-3 mb-3">
                     <Avatar className="w-12 h-12 border-2" style={{ borderColor: avatarColor, boxShadow: `0 0 15px ${avatarColor}50` }}>
@@ -376,23 +518,28 @@ export const VoiceRoom = () => {
                         {isCurrentUser && (
                           <Badge className="bg-[#007AFF]/20 text-[#007AFF] text-xs px-2 py-0.5">You</Badge>
                         )}
-                        {isSpeaking && (
+                        {participant.is_muted && (
+                          <Badge className="bg-[#FF3B30]/20 text-[#FF3B30] text-xs px-2 py-0.5">
+                            <MicrophoneSlash size={12} weight="bold" />
+                          </Badge>
+                        )}
+                        {isSpeaking && !participant.is_muted && (
                           <div className="flex items-center gap-1">
                             <SpeakerHigh size={14} className="text-[#32D74B]" weight="fill" />
                             <span className="text-xs text-[#32D74B] font-bold">Speaking</span>
                           </div>
                         )}
                       </div>
-                      <span className="text-xs text-[#8A8A8E]">ID: {participant.uid}</span>
+                      <span className="text-xs text-[#8A8A8E]">ID: {uid}</span>
                     </div>
                   </div>
 
                   {canControl && !isCurrentUser && (
                     <div className="flex items-center gap-2 mt-3 pt-3 border-t border-[#2A2A2A]">
-                      {isHost && !isCoHost && (
+                      {isHost && (
                         <Button
-                          data-testid={`assign-cohost-${participant.uid}`}
-                          onClick={() => handleAssignCoHost(participant.uid.toString())}
+                          data-testid={`assign-cohost-${uid}`}
+                          onClick={() => handleAssignCoHost(uid)}
                           size="sm"
                           className="flex-1 bg-[#007AFF] hover:bg-[#3395FF] text-white text-xs"
                         >
@@ -401,16 +548,16 @@ export const VoiceRoom = () => {
                         </Button>
                       )}
                       <Button
-                        data-testid={`mute-user-${participant.uid}`}
-                        onClick={() => handleMuteUser(participant.uid.toString())}
+                        data-testid={`mute-user-${uid}`}
+                        onClick={() => handleMuteUser(uid)}
                         size="sm"
                         className="bg-[#FFD60A] hover:bg-[#FFD60A]/90 text-black text-xs"
                       >
                         <SpeakerSlash size={14} weight="bold" />
                       </Button>
                       <Button
-                        data-testid={`kick-user-${participant.uid}`}
-                        onClick={() => handleKickUser(participant.uid.toString())}
+                        data-testid={`kick-user-${uid}`}
+                        onClick={() => handleKickUser(uid)}
                         size="sm"
                         className="bg-[#FF3B30] hover:bg-[#FF6259] text-white text-xs"
                       >
@@ -423,7 +570,7 @@ export const VoiceRoom = () => {
             })}
           </div>
 
-          {participants.length === 0 && (
+          {Object.keys(participants).length === 0 && (
             <div className="text-center py-12">
               <p className="text-[#8A8A8E] text-lg">No participants yet. Join the voice channel to get started!</p>
             </div>
