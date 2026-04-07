@@ -1,0 +1,97 @@
+{
+  "theme": "dark",
+  "archetype": "Archetype 2: Performance Pro",
+  "design_philosophy": "Tactical Minimalism. Command-center focus for gaming and voice room management. High-visibility data clarity with kinetic triggers for live actions like Mute, Kick, and Live Voice status.",
+  "typography": {
+    "fonts": {
+      "heading": "Barlow Condensed, sans-serif",
+      "body": "DM Sans, sans-serif",
+      "mono": "JetBrains Mono, monospace"
+    },
+    "rules": {
+      "h1": "text-4xl sm:text-5xl font-black tracking-tighter uppercase",
+      "h2": "text-2xl sm:text-3xl font-bold tracking-tight uppercase",
+      "h3": "text-xl sm:text-2xl font-bold tracking-tight",
+      "body": "text-base leading-relaxed tracking-wide",
+      "labels": "text-xs font-bold tracking-[0.2em] uppercase text-muted-foreground",
+      "general": "Never use Inter for headings. Use font-black for major numbers and metrics."
+    }
+  },
+  "color_palette": {
+    "background": "#0A0A0A",
+    "surface": "#141414",
+    "surface_hover": "#1A1A1A",
+    "border": "#2A2A2A",
+    "primary": "#007AFF",
+    "primary_hover": "#3395FF",
+    "accent_danger": "#FF3B30",
+    "accent_success": "#32D74B",
+    "accent_warning": "#FFD60A",
+    "text_primary": "#FFFFFF",
+    "text_secondary": "#8A8A8E",
+    "rules": "Use Deep Obsidian (#0A0A0A) as anchor. Replace soft shadows with 1px solid strokes or 2px 'Inner Glow' highlights. Use high-saturation accent blocks for progress bars and CTA buttons. Never use pure white backgrounds."
+  },
+  "layout_and_spacing": {
+    "grid_system": "MODE B: THE 'CONTROL ROOM' GRID",
+    "base_grid": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4",
+    "gap": "gap-4 or gap-6",
+    "spacing_scale": "p-4, p-6, p-8. Containers with borders must have internal padding (p-6) to prevent text collision.",
+    "alignment": "Dense, data correlation, scanability. Every pixel utilized. h-full on children.",
+    "borders": "Expose the skeleton. Use grid borders (`border-collapse`, `border-r`, `border-b`) for data tables and feature sections."
+  },
+  "surface_strategies": {
+    "cards": "Flat solid background (#141414), 1px solid border (#2A2A2A). No soft shadows. For live rooms, use 'The Tracing Beam' or glowing border for active state.",
+    "header": "Solid background with hard bottom border. No glassmorphism (reduces clarity for dense data).",
+    "modals": "Flat dark background with sharp 1px border. Dimmed overlay (bg-black/80 backdrop-blur-sm)."
+  },
+  "components": {
+    "buttons": "Sharp corners (rounded-sm or rounded-none). Solid neon colors for primary actions, 1px outlined for secondary.",
+    "tables": "Dense. Left-aligned columns. Action menus on the far right. Custom Shadcn Table.",
+    "badges": "Square or slightly rounded (rounded-sm). High contrast background (e.g., bg-blue-500/20 text-blue-500).",
+    "room_cards": "Bento-style card for Active Rooms. Include 'Live' pulse indicator (red or green dot), participant avatars (max 4 overlapped), and quick action buttons (Force Close).",
+    "toggles": "Shadcn Switch customized with brand neon colors when active.",
+    "tabs": "Underline style or solid sharp blocks. Override Shadcn h-9 to h-auto with proper padding."
+  },
+  "interactions_and_motion": {
+    "hover_states": "Buttons and cards must slightly lighten bg and increase border brightness. ALWAYS explicitly set text color on hover.",
+    "transitions": "Use specific properties: `transition-colors duration-200`, `transition-transform duration-200`.",
+    "micro_interactions": "Pulse animation for 'Live' rooms and 'Speaking' users in voice channels."
+  },
+  "icons_and_assets": {
+    "library": "@phosphor-icons/react",
+    "style": "Duotone or Regular weight, strictly functional.",
+    "installation": "yarn add @phosphor-icons/react"
+  },
+  "accessibility": {
+    "contrast": "Ensure text meets APCA standards. Normal text min 4.5:1.",
+    "test_ids": "All interactive elements MUST include `data-testid` (e.g., `data-testid=\"mute-user-button\"`).",
+    "focus": "Focus states must have 2px ring of primary color with offset."
+  },
+  "media_urls": {
+    "hero_background": {
+      "url": "https://images.unsplash.com/photo-1762278805645-cdcbd21c0e7f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzl8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGRhcmslMjB3YXZlcyUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzc1NTQzOTQ0fDA&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract blue light streaks on dark background - Use for login/auth background or super admin welcome banner."
+    },
+    "default_avatar_1": {
+      "url": "https://images.unsplash.com/photo-1648736958748-a0978b01da0a?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NjV8MHwxfHNlYXJjaHwxfHxnYW1lciUyMG5lb24lMjBwb3J0cmFpdHxlbnwwfHx8fDE3NzU1NDM5NDR8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Gamer playing video game - Use as placeholder avatar for top users/hosts."
+    },
+    "default_avatar_2": {
+      "url": "https://images.unsplash.com/photo-1648736958777-a7a9479d72d8?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NjV8MHwxfHNlYXJjaHwyfHxnYW1lciUyMG5lb24lMjBwb3J0cmFpdHxlbnwwfHx8fDE3NzU1NDM5NDR8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Gamer in red jacket - Use as placeholder avatar for co-hosts."
+    }
+  },
+  "instructions_to_main_agent": [
+    "Install required fonts (@fontsource/barlow-condensed, @fontsource/dm-sans) and configure them in tailwind.",
+    "Configure dark mode in tailwind.config.js to use the provided color palette (Obsidian, Volt Blue, Electric Blaze).",
+    "Build the authentication/role-selection flow to simulate Super Admin, Sub Admin, and Normal User logins.",
+    "Implement the 'Super Admin Dashboard': Must include stats (Users, Rooms, Coins), a User Management table (with 'Can Create Room' toggle), and a 'Manage Sub-Admins' section.",
+    "Implement the 'Sub Admin Dashboard': Read-only stats, User Management table (Block/Unblock only, NO coin/redeem/role changes).",
+    "Implement the 'Voice Room Grid': Display active rooms using Bento Grid cards. Super Admins can 'Force Close' any room.",
+    "Implement the 'Inside Voice Room' Interface: Show Room Admin (Host) controls. The Host can assign a 'Co-Host', Mute users, and Kick users.",
+    "Implement the 'Co-Host' perspective: Can Mute and Kick, but cannot assign admins or delete the room.",
+    "Ensure the UI uses 'Tactical Minimalism' - 1px borders, dense tables, no heavy shadows. Use @phosphor-icons/react.",
+    "Add 'data-testid' to EVERY button, toggle, and key metric for robust testing.",
+    "Use Shadcn UI components but strip away soft radii; use `rounded-sm` or `rounded-none` to fit the command-center aesthetic."
+  ]
+}
