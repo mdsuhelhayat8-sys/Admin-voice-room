@@ -36,10 +36,10 @@ export const AuthProvider = ({ children }) => {
     return response.data;
   };
 
-  const register = async (email, password, name) => {
+  const register = async (email, password, name, referralCode) => {
     const response = await axios.post(
       `${API_URL}/api/auth/register`,
-      { email, password, name },
+      { email, password, name, referral_code: referralCode || null },
       { withCredentials: true }
     );
     setUser(response.data);

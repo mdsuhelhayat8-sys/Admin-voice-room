@@ -13,6 +13,7 @@ export const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isRegistering, setIsRegistering] = useState(false);
   const [name, setName] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const { login, register } = useAuth();
   const navigate = useNavigate();
 
@@ -20,7 +21,7 @@ export const Login = () => {
     e.preventDefault();
     try {
       if (isRegistering) {
-        await register(email, password, name);
+        await register(email, password, name, referralCode);
         toast.success('Account created successfully!');
       } else {
         await login(email, password);
@@ -65,6 +66,24 @@ export const Login = () => {
                   className="mt-2 bg-[#1A1A1A] border-[#2A2A2A] text-white focus:border-[#007AFF] transition-colors duration-200"
                   required={isRegistering}
                 />
+              </div>
+            )}
+
+            {isRegistering && (
+              <div>
+                <Label htmlFor="referral" className="text-xs font-bold tracking-[0.2em] uppercase text-[#8A8A8E]">
+                  Referral Code (Optional)
+                </Label>
+                <Input
+                  id="referral"
+                  data-testid="referral-input"
+                  type="text"
+                  value={referralCode}
+                  onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                  className="mt-2 bg-[#1A1A1A] border-[#2A2A2A] text-white focus:border-[#007AFF] transition-colors duration-200"
+                  placeholder="Enter referral code"
+                />
+                <p className="text-xs text-[#8A8A8E] mt-1">Get bonus coins with a referral code!</p>
               </div>
             )}
 

@@ -9,7 +9,7 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
 import { toast } from 'sonner';
-import { User, Coins, PencilSimple, Camera, SignOut } from '@phosphor-icons/react';
+import { User, Coins, PencilSimple, Camera, SignOut, Gift, Copy, Users as UsersIcon } from '@phosphor-icons/react';
 import { useNavigate } from 'react-router-dom';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
@@ -85,6 +85,13 @@ export const ProfilePage = () => {
   const handleLogout = async () => {
     await logout();
     navigate('/login');
+  };
+
+  const copyReferralCode = () => {
+    if (referralStats?.referral_code) {
+      navigator.clipboard.writeText(referralStats.referral_code);
+      toast.success('Referral code copied to clipboard!');
+    }
   };
 
   if (!profile) {
@@ -305,6 +312,86 @@ export const ProfilePage = () => {
             </div>
           </div>
         </div>
+
+        {/* Referral System */}
+        {referralStats && (
+          <div className="bg-gradient-to-br from-[#141414] to-[#1A1A1A] border-2 border-[#32D74B]/30 p-6 mt-6" style={{ boxShadow: '0 0 30px rgba(50, 215, 75, 0.2)' }}>
+            <div className="flex items-center gap-3 mb-4">
+              <Gift size={32} className="text-[#32D74B]" weight="duotone" style={{ filter: 'drop-shadow(0 0 10px rgba(50, 215, 75, 0.6))' }} />
+              <h2 className="text-2xl font-bold text-white uppercase">Invite & Earn</h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Referral Code */}
+              <div>
+                <Label className="text-xs font-bold tracking-[0.2em] uppercase text-[#8A8A8E] mb-2 block">
+                  Your Referral Code
+                </Label>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 bg-[#1A1A1A] border-2 border-[#32D74B] p-3 text-center">
+                    <span className="text-2xl font-black text-[#32D74B] tracking-wider" data-testid="referral-code">
+                      {referralStats.referral_code}
+                    </span>
+                  </div>
+                  <Button
+                    onClick={copyReferralCode}
+                    className="bg-[#32D74B] hover:bg-[#30C248] text-white"
+                    data-testid="copy-referral-button"
+                  >
+                    <Copy size={18} weight="bold" />
+                  </Button>
+                </div>
+                <p className="text-xs text-[#8A8A8E] mt-2">
+                  Share this code with friends. They get started, you get <span className="text-[#32D74B] font-bold">{referralStats.reward_per_referral} coins</span>!
+                </p>
+              </div>
+
+              {/* Stats */}
+              <div>
+                <Label className="text-xs font-bold tracking-[0.2em] uppercase text-[#8A8A8E] mb-2 block">
+                  Referral Stats
+                </Label>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between bg-[#1A1A1A] border border-[#2A2A2A] p-3">
+                    <div className="flex items-center gap-2">
+                      <UsersIcon size={20} className="text-[#32D74B]" weight="bold" />
+                      <span className="text-sm text-white">Total Referrals</span>
+                    </div>
+                    <span className="text-xl font-black text-[#32D74B]" data-testid="total-referrals">
+                      {referralStats.total_referrals}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between bg-[#1A1A1A] border border-[#2A2A2A] p-3">
+                    <div className="flex items-center gap-2">
+                      <Coins size={20} className="text-[#FFD60A]" weight="bold" />
+                      <span className="text-sm text-white">Coins Earned</span>
+                    </div>
+                    <span className="text-xl font-black text-[#FFD60A]">
+                      {referralStats.total_referrals * referralStats.reward_per_referral}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Referred Users List */}
+            {referralStats.referrals && referralStats.referrals.length > 0 && (
+              <div className="mt-6 pt-6 border-t border-[#2A2A2A]">
+                <h3 className="text-sm font-bold text-white uppercase mb-3">Recent Referrals</h3>
+                <div className="space-y-2">
+                  {referralStats.referrals.slice(0, 5).map((ref, idx) => (
+                    <div key={idx} className="flex items-center justify-between bg-[#1A1A1A] border border-[#2A2A2A] p-2 text-sm">
+                      <span className="text-white">{ref.name}</span>
+                      <span className="text-[#8A8A8E] text-xs">
+                        {new Date(ref.joined_at).toLocaleDateString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

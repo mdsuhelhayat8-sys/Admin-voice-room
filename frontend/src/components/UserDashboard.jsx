@@ -9,7 +9,7 @@ import { Switch } from './ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Badge } from './ui/badge';
 import { toast } from 'sonner';
-import { Plus, Radio, Coins, SignOut, Crown, ShieldStar, Users, User } from '@phosphor-icons/react';
+import { Plus, Radio, Coins, SignOut, Crown, ShieldStar, Users, User, Trophy } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -66,6 +66,15 @@ export const UserDashboard = () => {
             <p className="text-[#8A8A8E] mt-2">Welcome back, {user?.name}</p>
           </div>
           <div className="flex gap-3">
+            <Button
+              onClick={() => navigate('/leaderboard')}
+              variant="outline"
+              className="border-2 border-[#FFD60A] text-[#FFD60A] hover:bg-[#FFD60A] hover:text-black"
+              data-testid="leaderboard-button"
+            >
+              <Trophy size={18} className="mr-2" weight="bold" />
+              Leaderboard
+            </Button>
             <Button
               onClick={() => navigate('/profile')}
               variant="outline"

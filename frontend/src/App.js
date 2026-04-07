@@ -8,6 +8,7 @@ import { SubAdminDashboard } from './components/SubAdminDashboard';
 import { UserDashboard } from './components/UserDashboard';
 import { VoiceRoom } from './components/VoiceRoom';
 import { ProfilePage } from './components/ProfilePage';
+import { LeaderboardPage } from './components/LeaderboardPage';
 import { Toaster } from './components/ui/sonner';
 import './App.css';
 
@@ -52,6 +53,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <ProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/leaderboard"
+            element={
+              <ProtectedRoute>
+                <LeaderboardPage />
               </ProtectedRoute>
             }
           />
