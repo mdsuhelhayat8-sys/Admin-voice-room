@@ -158,7 +158,7 @@ export const LeaderboardPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] p-6" data-testid="leaderboard-page">
+    <div className="min-h-screen bg-[#0A0A0A] p-6 pb-24" data-testid="leaderboard-page">
       <div className="max-w-4xl mx-auto">
         {/* Header */}
         <div className="mb-8 text-center">

@@ -639,6 +639,65 @@ async def distribute_leaderboard_rewards(period: str, current_user: dict = Depen
     
     return {"message": f"Rewards distributed to {distributed} users", "period": period}
 
+class BoostUserRequest(BaseModel):
+    user_id: str
+    coins: int
+    reason: str = "Admin coin adjustment"
+
+@api_router.post("/leaderboard/reset")
+async def reset_leaderboard(period: str, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] != "super_admin":
+        raise HTTPException(403, "Only super admin can reset leaderboard")
+    
+    if period == "weekly":
+        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    elif period == "monthly":
+        cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    elif period == "all":
+        cutoff = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    else:
+        raise HTTPException(400, "Invalid period. Use: weekly, monthly, or all")
+    
+    result = await db.coin_activities.delete_many({"timestamp": {"$gte": cutoff}})
+    return {"message": f"Leaderboard reset. Deleted {result.deleted_count} activity records.", "period": period}
+
+@api_router.post("/leaderboard/boost-user")
+async def boost_user_leaderboard(data: BoostUserRequest, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] != "super_admin":
+        raise HTTPException(403, "Only super admin can boost users")
+    
+    user = await db.users.find_one({"_id": ObjectId(data.user_id)})
+    if not user:
+        raise HTTPException(404, "User not found")
+    
+    await db.users.update_one(
+        {"_id": ObjectId(data.user_id)},
+        {"$inc": {"coins": data.coins}}
+    )
+    
+    await add_coin_activity(
+        data.user_id,
+        data.coins,
+        "admin_boost",
+        data.reason
+    )
+    
+    return {"message": f"User boosted by {data.coins} coins", "user_id": data.user_id}
+
+@api_router.put("/settings/rewards")
+async def update_reward_settings(weekly_rewards: list = None, monthly_rewards: list = None, referral_reward: int = None, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] != "super_admin":
+        raise HTTPException(403, "Only super admin can update reward settings")
+    
+    if weekly_rewards is not None:
+        GLOBAL_SETTINGS["weekly_rewards"] = weekly_rewards
+    if monthly_rewards is not None:
+        GLOBAL_SETTINGS["monthly_rewards"] = monthly_rewards
+    if referral_reward is not None:
+        GLOBAL_SETTINGS["referral_reward"] = referral_reward
+    
+    return {"message": "Reward settings updated", "settings": GLOBAL_SETTINGS}
+
 # ==================== AGORA TOKEN ====================
 
 @api_router.post("/agora/token")
