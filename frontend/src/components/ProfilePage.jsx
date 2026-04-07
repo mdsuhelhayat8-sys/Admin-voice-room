@@ -9,7 +9,7 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
 import { toast } from 'sonner';
-import { User, Coins, PencilSimple, Camera, SignOut, Gift, Copy, Users as UsersIcon } from '@phosphor-icons/react';
+import { User, Coins, PencilSimple, Camera, SignOut, Gift, Copy, Users as UsersIcon, ArrowLeft } from '@phosphor-icons/react';
 import { useNavigate } from 'react-router-dom';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
@@ -18,6 +18,7 @@ export const ProfilePage = () => {
   const { user, logout, checkAuth } = useAuth();
   const navigate = useNavigate();
   const [profile, setProfile] = useState(null);
+  const [referralStats, setReferralStats] = useState(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [editData, setEditData] = useState({ name: '', bio: '' });
   const [selectedFile, setSelectedFile] = useState(null);
@@ -28,8 +29,18 @@ export const ProfilePage = () => {
     if (user) {
       setProfile(user);
       setEditData({ name: user.name, bio: user.bio || '' });
+      fetchReferralStats();
     }
   }, [user]);
+
+  const fetchReferralStats = async () => {
+    try {
+      const response = await axios.get(`${API_URL}/api/referrals/my-stats`, { withCredentials: true });
+      setReferralStats(response.data);
+    } catch (error) {
+      console.error('Failed to fetch referral stats:', error);
+    }
+  };
 
   const handleFileSelect = (event) => {
     const file = event.target.files[0];
@@ -117,9 +128,19 @@ export const ProfilePage = () => {
       <div className="max-w-4xl mx-auto">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
-          <h1 className="text-4xl sm:text-5xl font-black tracking-tighter uppercase text-white">
-            Profile
-          </h1>
+          <div className="flex items-center gap-4">
+            <Button
+              onClick={() => navigate('/')}
+              variant="ghost"
+              className="text-[#8A8A8E] hover:text-white hover:bg-[#1A1A1A] p-2"
+              data-testid="back-button"
+            >
+              <ArrowLeft size={24} weight="bold" />
+            </Button>
+            <h1 className="text-4xl sm:text-5xl font-black tracking-tighter uppercase text-white">
+              Profile
+            </h1>
+          </div>
           <Button
             onClick={handleLogout}
             variant="outline"

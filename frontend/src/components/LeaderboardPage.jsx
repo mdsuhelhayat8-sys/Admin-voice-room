@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
 import { Badge } from './ui/badge';
+import { Button } from './ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
-import { Trophy, Medal, Coins } from '@phosphor-icons/react';
+import { Trophy, Medal, Coins, ArrowLeft } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -26,6 +28,7 @@ const getRankIcon = (rank) => {
 };
 
 export const LeaderboardPage = () => {
+  const navigate = useNavigate();
   const [weeklyLeaderboard, setWeeklyLeaderboard] = useState([]);
   const [monthlyLeaderboard, setMonthlyLeaderboard] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -159,6 +162,16 @@ export const LeaderboardPage = () => {
       <div className="max-w-4xl mx-auto">
         {/* Header */}
         <div className="mb-8 text-center">
+          <div className="flex justify-start mb-4">
+            <Button
+              onClick={() => navigate('/')}
+              variant="ghost"
+              className="text-[#8A8A8E] hover:text-white hover:bg-[#1A1A1A] p-2"
+              data-testid="back-button"
+            >
+              <ArrowLeft size={24} weight="bold" />
+            </Button>
+          </div>
           <Trophy size={64} className="text-[#FFD60A] mx-auto mb-4" weight="duotone" style={{ filter: 'drop-shadow(0 0 20px rgba(255, 214, 10, 0.6))' }} />
           <h1 className="text-4xl sm:text-5xl font-black tracking-tighter uppercase text-white mb-2 neon-text">
             Leaderboard
