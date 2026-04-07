@@ -9,7 +9,7 @@ import { Switch } from './ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Badge } from './ui/badge';
 import { toast } from 'sonner';
-import { Plus, Radio, Coins, SignOut, Crown, ShieldStar, Users } from '@phosphor-icons/react';
+import { Plus, Radio, Coins, SignOut, Crown, ShieldStar, Users, User } from '@phosphor-icons/react';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -65,15 +65,26 @@ export const UserDashboard = () => {
             </h1>
             <p className="text-[#8A8A8E] mt-2">Welcome back, {user?.name}</p>
           </div>
-          <Button
-            data-testid="logout-button"
-            onClick={handleLogout}
-            variant="outline"
-            className="border-[#2A2A2A] text-white hover:bg-[#1A1A1A] hover:text-white"
-          >
-            <SignOut size={18} className="mr-2" weight="bold" />
-            Logout
-          </Button>
+          <div className="flex gap-3">
+            <Button
+              onClick={() => navigate('/profile')}
+              variant="outline"
+              className="border-2 border-[#007AFF] text-[#007AFF] hover:bg-[#007AFF] hover:text-white"
+              data-testid="profile-button"
+            >
+              <User size={18} className="mr-2" weight="bold" />
+              Profile
+            </Button>
+            <Button
+              data-testid="logout-button"
+              onClick={handleLogout}
+              variant="outline"
+              className="border-[#2A2A2A] text-white hover:bg-[#1A1A1A] hover:text-white"
+            >
+              <SignOut size={18} className="mr-2" weight="bold" />
+              Logout
+            </Button>
+          </div>
         </div>
 
         {/* Stats Grid */}

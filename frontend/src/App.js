@@ -7,6 +7,7 @@ import { SuperAdminDashboard } from './components/SuperAdminDashboard';
 import { SubAdminDashboard } from './components/SubAdminDashboard';
 import { UserDashboard } from './components/UserDashboard';
 import { VoiceRoom } from './components/VoiceRoom';
+import { ProfilePage } from './components/ProfilePage';
 import { Toaster } from './components/ui/sonner';
 import './App.css';
 
@@ -43,6 +44,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <VoiceRoom />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <ProfilePage />
               </ProtectedRoute>
             }
           />
